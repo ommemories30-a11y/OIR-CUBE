@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dynamic 3D Drawable Cube with Hotkeys</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #2c3e50;
+            font-family: sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        /* UI Controls */
+        #toolbar {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 10px 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+            display: flex;
+            gap: 10px;
+            z-index: 10;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+        }
+
+        button, select {
+            padding: 8px 12px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 14px;
+            background-color: #e0e0e0;
+            transition: background 0.2s, transform 0.1s;
+        }
+
+        select {
+            background-color: #fff;
+            outline: none;
+        }
+
+        button:active {
+            transform: scale(0.95);
+        }
+
+        button.active {
+            background-color: #3498db;
+            color: white;
+            border-color: #3498db;
+        }
+        
+        #btnReset {
+            background-color: #e74c3c;
+            color: white;
+            border-color: #e74c3c;
+        }
+
+        /* 3D Scene Setup */
+        #scene {
+            width: 300px;
+            height: 300px;
+            perspective: 1000px; 
+        }
+
+        #cube {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 0.15s ease-out;
+        }
+
+        /* Cube Faces */
+        .face {
+            position: absolute;
+            width: 300px;
+            height: 300px;
+            background-color: white;
+            border: 2px solid #bdc3c7;
+            box-sizing: border-box;
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.1);
+        }
+
+        /* Positioning the 6 faces */
+        .front  { transform: rotateY(0deg) translateZ(150px); }
+        .back   { transform: rotateY(180deg) translateZ(150px); }
+        .right  { transform: rotateY(90deg) translateZ(150px); }
+        .left   { transform: rotateY(-90deg) translateZ(150px); }
+        .top    { transform: rotateX(90deg) translateZ(150px); }
+        .bottom { transform: rotateX(-90deg) translateZ(150px); }
+
+        /* Canvas inside faces */
+        canvas {
+            width: 100%;
+            height: 100%;
+        }
+        
+        /* Dynamic Cursors based on Mode */
+        body.draw-mode canvas { cursor: crosshair; }
+        body.rotate-mode canvas { cursor: grab; }
+        body.rotate-mode:active canvas { cursor: grabbing; }
+        body.move-mode canvas { cursor: move; }
+    </style>
+</head>
+<body class="draw-mode">
+
+    <div id="toolbar">
+        <select id="viewSelect">
+            <option value="default">📐 Default Angle</option>
+            <option value="front">🧊 Front Face</option>
+            <option value="back">🧊 Back Face</option>
+            <option value="left">🧊 Left Face</option>
+            <option value="right">🧊 Right Face</option>
+            <option value="top">🧊 Top Face</option>
+            <option value="bottom">🧊 Bottom Face</option>
+            <option value="upsideDown">🙃 Upside Down</option>
+        </select>
+        
+        <div style="width: 2px; height: 20px; background: #ccc; margin: 0 5px;"></div> 
+
+        <button id="btnMove">↕️↔️ Move (M)</button>
+        <button id="btnRotate">🔄 Rotate (R)</button>
+        <button id="btnPen" class="active">✏️ Pen (P)</button>
+        <button id="btnEraser">🧽 Eraser (E)</button>
+        <button id="btnReset">🔙 Reset View</button>
+    </div>
+
+    <div id="scene">
+        <div id="cube">
+            <div class="face front"><canvas width="300" height="300"></canvas></div>
+            <div class="face back"><canvas width="300" height="300"></canvas></div>
+            <div class="face right"><canvas width="300" height="300"></canvas></div>
+            <div class="face left"><canvas width="300" height="300"></canvas></div>
+            <div class="face top"><canvas width="300" height="300"></canvas></div>
+            <div class="face bottom"><canvas width="300" height="300"></canvas></div>
+        </div>
+    </div>
+
+    <script>
+        // State variables
+        let currentMode = 'pen'; 
+        let isInteracting = false;
+        
+        // Transform variables
+        let rotX = -15;
+        let rotY = -15;
+        let posX = 0;
+        let posY = 0;
+        let scale = 1;
+
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+
+        const cube = document.getElementById('cube');
+        const canvases = document.querySelectorAll('canvas');
+
+        // Apply initial transform
+        updateTransform();
+
+        // --- TOOLBAR LOGIC ---
+        const btnMove = document.getElementById('btnMove');
+        const btnRotate = document.getElementById('btnRotate');
+        const btnPen = document.getElementById('btnPen');
+        const btnEraser = document.getElementById('btnEraser');
+        const btnReset = document.getElementById('btnReset');
+        const viewSelect = document.getElementById('viewSelect');
+
+        function updateUI() {
+            btnMove.classList.toggle('active', currentMode === 'move');
+            btnRotate.classList.toggle('active', currentMode === 'rotate');
+            btnPen.classList.toggle('active', currentMode === 'pen');
+            btnEraser.classList.toggle('active', currentMode === 'eraser');
+            
+            if (currentMode === 'move') document.body.className = 'move-mode';
+            else if (currentMode === 'rotate') document.body.className = 'rotate-mode';
+            else document.body.className = 'draw-mode';
+        }
+
+        // Button Listeners
+        btnMove.addEventListener('click', () => { currentMode = 'move'; updateUI(); });
+        btnRotate.addEventListener('click', () => { currentMode = 'rotate'; updateUI(); });
+        btnPen.addEventListener('click', () => { currentMode = 'pen'; updateUI(); });
+        btnEraser.addEventListener('click', () => { currentMode = 'eraser'; updateUI(); });
+        
+        btnReset.addEventListener('click', () => {
+            rotX = -15; rotY = -15; posX = 0; posY = 0; scale = 1;
+            viewSelect.value = 'default';
+            updateTransform();
+        });
+
+        // --- KEYBOARD SHORTCUTS ---
+        document.addEventListener('keydown', (e) => {
+            // Convert to lowercase to handle caps lock being on or off
+            const key = e.key.toLowerCase();
+            
+            if (key === 'm') currentMode = 'move';
+            else if (key === 'r') currentMode = 'rotate';
+            else if (key === 'p') currentMode = 'pen';
+            else if (key === 'e') currentMode = 'eraser';
+            
+            updateUI();
+        });
+
+        // --- DROPDOWN VIEW LOGIC ---
+        viewSelect.addEventListener('change', (e) => {
+            posX = 0; posY = 0; scale = 1;
+
+            switch(e.target.value) {
+                case 'front': rotX = 0; rotY = 0; break;
+                case 'back': rotX = 0; rotY = 180; break;
+                case 'left': rotX = 0; rotY = 90; break;
+                case 'right': rotX = 0; rotY = -90; break;
+                case 'top': rotX = -90; rotY = 0; break;
+                case 'bottom': rotX = 90; rotY = 0; break;
+                case 'upsideDown': rotX = 180; rotY = 0; break;
+                default: rotX = -15; rotY = -15; break;
+            }
+            updateTransform();
+            
+            // Remove focus from the dropdown so keyboard shortcuts don't accidentally trigger it
+            e.target.blur(); 
+        });
+
+        // --- MASTER TRANSFORM LOGIC ---
+        function updateTransform() {
+            cube.style.transform = `translateX(${posX}px) translateY(${posY}px) scale(${scale}) rotateX(${rotX}deg) rotateY(${rotY}deg)`;
+        }
+
+        // --- MOVEMENT & ROTATION LOGIC ---
+        document.addEventListener('mousedown', (e) => {
+            if (currentMode === 'rotate' || currentMode === 'move') {
+                isInteracting = true;
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+                
+                if (currentMode === 'rotate') viewSelect.value = 'default'; 
+            }
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isInteracting) return;
+            
+            cube.style.transition = 'none';
+
+            const deltaX = e.clientX - lastMouseX;
+            const deltaY = e.clientY - lastMouseY;
+
+            if (currentMode === 'rotate') {
+                rotY += deltaX * 0.5;
+                rotX -= deltaY * 0.5;
+                updateTransform();
+            } 
+            else if (currentMode === 'move') {
+                posX += deltaX;
+                posY += deltaY;
+                updateTransform();
+            }
+            
+            lastMouseX = e.clientX;
+            lastMouseY = e.clientY;
+        });
+
+        document.addEventListener('mouseup', () => { 
+            isInteracting = false; 
+            cube.style.transition = 'transform 0.15s ease-out';
+        });
+        document.addEventListener('mouseleave', () => { 
+            isInteracting = false; 
+            cube.style.transition = 'transform 0.15s ease-out';
+        });
+
+        // --- ZOOM LOGIC (Mouse Wheel) ---
+        document.addEventListener('wheel', (e) => {
+            if (e.target.closest('#toolbar')) return; 
+            cube.style.transition = 'none';
+
+            if (e.deltaY < 0) scale += 0.05;
+            else scale -= 0.05;
+            
+            scale = Math.max(0.2, Math.min(scale, 3)); 
+            updateTransform();
+            
+            clearTimeout(window.zoomTimeout);
+            window.zoomTimeout = setTimeout(() => {
+                cube.style.transition = 'transform 0.15s ease-out';
+            }, 100);
+        });
+
+        // --- DRAWING LOGIC ---
+        canvases.forEach(canvas => {
+            const ctx = canvas.getContext('2d');
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+            ctx.lineWidth = 5;
+            let isDrawing = false;
+
+            canvas.addEventListener('mousedown', (e) => {
+                if (currentMode === 'rotate' || currentMode === 'move') return;
+                isDrawing = true;
+                
+                if (currentMode === 'eraser') {
+                    ctx.globalCompositeOperation = 'destination-out';
+                    ctx.lineWidth = 25; 
+                } else {
+                    ctx.globalCompositeOperation = 'source-over';
+                    ctx.strokeStyle = '#2c3e50'; 
+                    ctx.lineWidth = 5;
+                }
+
+                ctx.beginPath();
+                ctx.moveTo(e.offsetX, e.offsetY);
+            });
+
+            canvas.addEventListener('mousemove', (e) => {
+                if (!isDrawing || currentMode === 'rotate' || currentMode === 'move') return;
+                ctx.lineTo(e.offsetX, e.offsetY);
+                ctx.stroke();
+            });
+
+            canvas.addEventListener('mouseup', () => { isDrawing = false; });
+            canvas.addEventListener('mouseleave', () => { isDrawing = false; });
+        });
+    </script>
+</body>
+</html>
